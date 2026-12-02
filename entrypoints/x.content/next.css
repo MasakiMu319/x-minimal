@@ -301,7 +301,10 @@ article .x-engagement-button[aria-expanded='true'] {
   letter-spacing: 0;
   isolation: auto;
 }
-.x-engagement-pill > svg {
+/* Hide both bare SVG icons and wrapped icon slots (like's active heart +
+   Lottie burst animation live inside [data-engagement-icon]). */
+.x-engagement-pill > svg,
+.x-engagement-pill > [data-engagement-icon] {
   display: none !important;
 }
 .x-engagement-pill::before {
@@ -319,11 +322,18 @@ article .x-engagement-button[aria-expanded='true'] {
 [aria-pressed='true'] .x-engagement-pill::after {
   content: '';
   order: -1;
+  flex: none;
   width: 5px;
   height: 5px;
   margin-inline-end: 6px;
   border-radius: 50%;
   background: var(--rx-accent);
+  align-self: baseline;
+  transform: translateY(calc(2.5px - 0.31em));
+}
+[data-rx-focal] [aria-pressed='true'] .x-engagement-pill::after {
+  order: 1;
+  margin-inline: 0 6px;
 }
 [data-engagement-action='retweet'] [aria-pressed='true'] .x-engagement-pill::after,
 html:not([data-rx-keep]) [data-engagement-action='bookmark'] [aria-pressed='true'] .x-engagement-pill::after {
@@ -334,18 +344,18 @@ html:not([data-rx-keep]) [data-engagement-action='bookmark'] [aria-pressed='true
   font-size: inherit !important;
   color: inherit !important;
 }
-.x-engagement-pill > span {
+.x-engagement-pill > span:not([data-engagement-icon]) {
   transition: max-width var(--rx-slow) var(--rx-ease), opacity var(--rx-slow) var(--rx-ease);
   max-width: 8ch;
 }
-html[data-rx-counts='off'] article:not([data-rx-focal]) .x-engagement-pill > span {
+html[data-rx-counts='off'] article:not([data-rx-focal]) .x-engagement-pill > span:not([data-engagement-icon]) {
   display: none !important;
 }
-html[data-rx-counts='hover'] article:not([data-rx-focal]) .x-engagement-pill > span {
+html[data-rx-counts='hover'] article:not([data-rx-focal]) .x-engagement-pill > span:not([data-engagement-icon]) {
   max-width: 0;
   opacity: 0 !important;
 }
-html[data-rx-counts='hover'] article:not([data-rx-focal]):hover .x-engagement-pill > span {
+html[data-rx-counts='hover'] article:not([data-rx-focal]):hover .x-engagement-pill > span:not([data-engagement-icon]) {
   max-width: 8ch;
   opacity: 1 !important;
 }
@@ -378,7 +388,7 @@ html[data-rx-face='mono'] [data-rx-focal] [dir='auto'].whitespace-pre-wrap {
 }
 [data-rx-focal] .x-engagement-pill {
   flex-direction: row-reverse;
-  font-size: 12px;
+  font-size: var(--rx-meta);
 }
 [data-rx-focal] .x-engagement-button {
   color: var(--rx-ink-2) !important;
@@ -477,7 +487,7 @@ html[data-rx-route='notifications'][data-rx-avatars='mono'] main section .x-avat
 html[data-rx-route='notifications'] main section svg[data-icon] {
   transform: scale(0.8);
 }
-[aria-pressed='true'] .x-engagement-pill::after {
+[data-rx-popnow] [aria-pressed='true'] .x-engagement-pill::after {
   animation: rx-pop 0.34s var(--rx-ease);
 }
 .x-engagement-pill .tabular-nums {
@@ -631,12 +641,20 @@ html:not(#rx) article .x-middot-group span.shrink-0 > div.shrink-0 {
   align-self: center !important;
 }
 /* The word and its count share one baseline: X centers two boxes of
- * different line heights, which dropped the number half a pixel and more. */
+ * different line heights, which dropped the number half a pixel and more.
+ * Keep the height/line-height reset on the outer count wrappers so the
+ * rolling odometer digit spans keep their 1em clip window during updates. */
 html:not(#rx) article .x-engagement-pill {
   align-items: baseline !important;
 }
-html:not(#rx) article .x-engagement-pill :is(span, .x-animated-count-visual) {
+html:not(#rx) article .x-engagement-pill > span:not([data-engagement-icon]),
+html:not(#rx) article .x-engagement-pill .tabular-nums {
   line-height: 18px !important;
   height: auto !important;
-  font-size: 13px !important;
+  font-size: var(--rx-meta) !important;
+}
+html:not(#rx) article .x-engagement-pill .x-animated-count-visual {
+  line-height: 1 !important;
+  height: auto !important;
+  font-size: var(--rx-meta) !important;
 }

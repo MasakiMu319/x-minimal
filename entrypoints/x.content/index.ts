@@ -3457,7 +3457,7 @@ export default defineContentScript({
     document.addEventListener(
       'click',
       (e) => {
-        const b = (e.target as Element).closest?.('[role="group"] :is([data-testid="like"], [data-testid="bookmark"])');
+        const b = (e.target as Element).closest?.('[role="group"] :is([data-testid="like"], [data-testid="bookmark"], [data-engagement-action="like"] button, [data-engagement-action="bookmark"] button, [data-engagement-action="retweet"] button)');
         const g = b?.closest('[role="group"]');
         if (!g) return;
         g.setAttribute('data-rx-popnow', '');
