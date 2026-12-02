@@ -4,7 +4,7 @@ import nextCss from './next.css?inline';
 import chatCss from './chat.css?inline';
 import callsCss from './calls.css?inline';
 import { DEFAULTS, KEY, sanitize, type Settings } from '../../lib/settings';
-import { mountUi, type Person, type Ui } from './ui';
+import { mountUi, type HomeFeed, type Person, type Ui } from './ui';
 import { capture, issueUrl } from './capture';
 import { measure, timed } from './perf';
 import { checkStyles } from './check';
@@ -42,6 +42,7 @@ export default defineContentScript({
       if (s.ground === 'auto') applyGround();
     });
     let homeOpened = false; // home has been put on its opening tab (see holdHomeTab)
+    let pendingHome: HomeFeed | null = null; // a rail switch waiting for X's tab to render
     let lastPop = 0;
     let xTheme: string | null = null; // what X itself asked for, while we force one
     let forcing = false;
@@ -428,6 +429,7 @@ export default defineContentScript({
         settings: () => s,
         save,
         go,
+        switchHomeTab,
         write,
         search,
         people: findPeople,
@@ -586,6 +588,7 @@ export default defineContentScript({
       underHref = '';
       href = location.href;
       if (next === 'home' && route !== 'home' && Date.now() - lastPop > 800) homeOpened = false;
+      if (next !== 'home') pendingHome = null;
       route = next;
       html.dataset.rxRoute = route;
       syncSheets();
@@ -912,6 +915,7 @@ export default defineContentScript({
       if (route === 'status') {
         replyingRows();
         expandReply();
+        watchArticleGifs();
       }
       markNotifications();
       fillNames();
@@ -1000,8 +1004,18 @@ export default defineContentScript({
       // On classic, home's timeline is a virtualized list: anything that changes
       // a cell's height or hides its neighbors can make it fetch forever. Until
       // it is checked against a capture of the real page, classic home is CSS only.
-      if (route === 'home' && app !== 'classic') home();
-      if (route === 'home' && s.home !== 'free') holdHomeTab(s.home);
+      if (route === 'home') {
+        if (pendingHome) {
+          const tab = homeTabEl(pendingHome);
+          if (tab) {
+            if (tab.getAttribute('aria-selected') !== 'true') tab.click();
+            pendingHome = null;
+          }
+        }
+        if (app !== 'classic') home();
+        if (s.home !== 'free') holdHomeTab(s.home);
+        ui?.homeTab(currentHomeTab());
+      }
       if (route === 'profile') profileMeta();
       highlightsTab();
       countAside();
@@ -1021,8 +1035,9 @@ export default defineContentScript({
         const pid =
           art.querySelector('time')?.closest('a')?.getAttribute('href') ??
           art.querySelector('[data-testid="User-Name"] a')?.getAttribute('href') ??
+          ownStatusHref(art) ??
           '';
-        if (art.hasAttribute('data-rx-seen') && art.dataset.rxPid === pid) {
+        if (art.hasAttribute('data-rx-seen') && art.dataset.rxPid === pid && (pid || route !== 'status' || !focalId || art.hasAttribute('data-rx-focal') || !isFocal(art, focalId))) {
           // …unless a quote has arrived inside it since (X adds some late: a
           // quoted video, replies opened from "show probable spam"), which
           // would otherwise stay as X drew it.
@@ -1125,7 +1140,10 @@ export default defineContentScript({
         // A repost gets a small repost glyph before its line, to scan a feed by.
         if (ctx?.matches('[data-testid="socialContext"]')) ctx.toggleAttribute('data-rx-rp', /\breposted$/i.test(ctx.textContent?.trim() ?? ''));
 
-        if (row && isAd(art)) {
+        // On the new app, home's virtualized timeline keeps an ad row's reserved
+        // height when we set display:none, leaving 400–800px blank gaps. Leave
+        // ads visible there rather than punching holes in the feed.
+        if (app === 'classic' && row && isAd(art)) {
           row.setAttribute('data-rx-hide', 'ad');
           continue;
         }
@@ -1137,7 +1155,7 @@ export default defineContentScript({
           // The date line and the box around the action row, for spacing.
           // (On an Article page that box also holds the whole article: left alone.)
           const box = art.querySelector('[role="group"]')?.parentElement?.parentElement;
-          const actbox = box && !box.querySelector('[data-testid="twitterArticleRichTextView"], [data-testid="tweetText"]') ? box : undefined;
+          const actbox = box && !box.querySelector('[data-testid="twitterArticleRichTextView"], [data-testid="tweetText"], .x-article-body') ? box : undefined;
           actbox?.setAttribute('data-rx-actbox', '');
           // Its second row: sort · view quotes.
           const sortrow = actbox?.lastElementChild;
@@ -1164,10 +1182,38 @@ export default defineContentScript({
       return fresh;
     }
 
+    function inQuotedBox(el: Element, art: HTMLElement): boolean {
+      const stop = el.closest('[data-navigation-stop]');
+      return !!(stop && stop !== art && art.contains(stop) && stop.querySelector('article'));
+    }
+
+    function ownStatusHref(art: HTMLElement): string | undefined {
+      for (const a of art.querySelectorAll<HTMLAnchorElement>('a[href*="/status/"]')) {
+        if (a.closest('article') !== art || inQuotedBox(a, art) || a.closest('.x-article-body')) continue;
+        const href = a.getAttribute('href') ?? '';
+        if (/\/status\/\d+(?:\/(?:history|photo|video|analytics)\b|$)/.test(href)) return href;
+      }
+      return undefined;
+    }
+
     function isFocal(art: HTMLElement, id: string) {
-      if (app === 'classic') return !!art.querySelector(`a[href$="/status/${id}"] time`);
+      const re = new RegExp(`\\/status\\/${id}(?:\\/(?:history|photo|video|analytics)\\b|$)`);
+      if (app === 'classic') {
+        for (const t of art.querySelectorAll<HTMLElement>('a[href*="/status/"] time')) {
+          if (t.closest('article') !== art) continue;
+          const a = t.closest('a');
+          if (a && re.test(a.getAttribute('href') ?? '')) return true;
+        }
+        return false;
+      }
       const row = art.closest('[data-navigation-stop]');
-      return !!row && !row.matches('[role="link"]') && !!art.querySelector(`a[href$="/status/${id}"]`);
+      if (!row || row.matches('[role="link"]')) return false;
+      for (const a of art.querySelectorAll<HTMLAnchorElement>('a[href*="/status/"]')) {
+        if (a.closest('article') !== art || inQuotedBox(a, art)) continue;
+        // Edited posts date-link to /status/<id>/history, and media to /photo/N.
+        if (re.test(a.getAttribute('href') ?? '')) return true;
+      }
+      return false;
     }
 
     // The opened post's timestamp with the month written out:
@@ -1427,9 +1473,9 @@ export default defineContentScript({
     function isAd(art: HTMLElement) {
       if (art.querySelector('[data-ad-disclosure], [data-testid="placementTracking"] [data-testid="top-impression-pixel"]')) return true;
       for (const el of art.querySelectorAll('span, a, div')) {
-        if (el.childElementCount !== 0) continue;
+        if (el.childElementCount !== 0 || el.closest('article') !== art) continue;
         const t = el.textContent?.trim() ?? '';
-        if ((t === 'Ad' || t === 'Promoted') && !el.closest(TEXT)) return true;
+        if (/^(?:Ad|Promoted)(?:\s+from\b|$)/.test(t) && !el.closest(TEXT)) return true;
         // "Boosted": a post someone paid to push. Hidden like an ad by default
         // (tune → boosted posts); shown, its label becomes one small gray word.
         if (t === 'Boosted' && !el.closest(TEXT)) {
@@ -1714,8 +1760,10 @@ export default defineContentScript({
           // "Rate this translation: 👍 👎" under a translated post: X's survey.
           if (/^rate this translation:?$/i.test(t)) {
             let row: Element = el;
-            while (row.parentElement && row.parentElement !== art && !row.parentElement.querySelector('[data-testid="tweetText"]')) row = row.parentElement;
-            row.setAttribute('data-rx-hide', 'rate');
+            const UNSAFE = `${TEXT}, article, img, video, [role="group"], a[href*="/status/"]`;
+            for (let i = 0; i < 3 && row.parentElement && row.parentElement !== art && !row.parentElement.querySelector(UNSAFE); i++) row = row.parentElement;
+            // Never hide a container holding post text, media, links, or actions.
+            if (!row.querySelector(UNSAFE)) row.setAttribute('data-rx-hide', 'rate');
             continue;
           }
           // "Boost" (paid promotion) on your own posts.
@@ -2064,18 +2112,38 @@ export default defineContentScript({
       { threshold: 0.6 },
     );
 
-    function followingTab(): HTMLElement | null {
+    function forYouTab(): HTMLElement | null {
       return (
-        document.querySelector<HTMLElement>('[data-pinned-timeline="following"]') ??
-        [...document.querySelectorAll<HTMLElement>('main [role="tab"]')].find((t) => t.textContent?.trim() === 'Following') ??
+        document.querySelector<HTMLElement>('[data-pinned-timeline="for-you"]') ??
+        [...document.querySelectorAll<HTMLElement>('main [role="tab"]')].find((t) => /^(?:for you)+$/i.test(t.textContent?.trim() ?? '')) ??
         null
       );
     }
+
+    function followingTab(): HTMLElement | null {
+      return (
+        document.querySelector<HTMLElement>('[data-pinned-timeline="following"]') ??
+        [...document.querySelectorAll<HTMLElement>('main [role="tab"]')].find((t) => /^(?:following)+$/i.test(t.textContent?.trim() ?? '')) ??
+        null
+      );
+    }
+
+    function homeTabEl(which: HomeFeed): HTMLElement | null {
+      return which === 'following' ? followingTab() : forYouTab();
+    }
+
+    function currentHomeTab(): HomeFeed | null {
+      if (followingTab()?.getAttribute('aria-selected') === 'true') return 'following';
+      if (forYouTab()?.getAttribute('aria-selected') === 'true') return 'for you';
+      return null;
+    }
+
     function followingActive() {
-      return followingTab()?.getAttribute('aria-selected') === 'true';
+      return currentHomeTab() === 'following';
     }
 
     function postId(el: HTMLElement) {
+      const art = el.tagName === 'ARTICLE' ? el : el.querySelector<HTMLElement>('article');
       const href =
         el.querySelector<HTMLElement>('[data-href*="/status/"]')?.dataset.href ??
         (el.matches('[data-href]') ? el.dataset.href : undefined) ??
@@ -2083,6 +2151,7 @@ export default defineContentScript({
         // take the first one that is.)
         el.querySelector('a[href*="/status/"] time')?.closest('a')?.getAttribute('href') ??
         el.dataset.rxPid ??
+        (art ? ownStatusHref(art) : undefined) ??
         undefined;
       return href?.match(/\/status\/(\d+)/)?.[1];
     }
@@ -2098,21 +2167,34 @@ export default defineContentScript({
     let lastHold = 0;
     window.addEventListener('popstate', () => (lastPop = Date.now()));
     document.addEventListener('click', (e) => {
-      if (e.isTrusted && route === 'home' && (e.target as Element | null)?.closest?.('main [role="tab"]')) homeOpened = true;
+      if (!e.isTrusted || route !== 'home') return;
+      if ((e.target as Element | null)?.closest?.('main [role="tab"]')) {
+        homeOpened = true;
+        pendingHome = null;
+        window.setTimeout(() => ui?.homeTab(currentHomeTab()), 150);
+      }
     }, true);
-    function holdHomeTab(which: 'for you' | 'following') {
+    function holdHomeTab(which: HomeFeed) {
       if (homeOpened) return;
-      const tab =
-        which === 'following'
-          ? followingTab()
-          : (document.querySelector<HTMLElement>('[data-pinned-timeline="for-you"]') ??
-            [...document.querySelectorAll<HTMLElement>('main [role="tab"]')].find((t) => t.textContent?.trim() === 'For you') ??
-            null);
+      const tab = homeTabEl(which);
       if (!tab) return;
       if (tab.getAttribute('aria-selected') === 'true') return void (homeOpened = true);
       if (Date.now() - lastHold < 1500) return;
       lastHold = Date.now();
       tab.click();
+    }
+
+    function switchHomeTab(which: HomeFeed) {
+      if (route !== 'home') return;
+      homeOpened = true; // an explicit choice wins over the opening-feed setting
+      pendingHome = which;
+      const tab = homeTabEl(which);
+      if (tab) {
+        if (tab.getAttribute('aria-selected') !== 'true') tab.click();
+        pendingHome = null;
+        ui?.homeTab(currentHomeTab() ?? which);
+        window.setTimeout(() => ui?.homeTab(currentHomeTab()), 150);
+      }
     }
 
     function home() {
@@ -2136,16 +2218,24 @@ export default defineContentScript({
     // The inline "What's happening?" box: the reading room has a write key.
     function hideComposer() {
       const main = document.querySelector('main');
-      if (!main || main.querySelector('[data-rx-hide="composer"]')) return;
+      if (!main) return;
+      const existing = main.querySelector<HTMLElement>('[data-rx-hide="composer"]');
+      if (existing) {
+        // Recover if an earlier pass tagged a wrapper before header/timeline mounted.
+        if (existing.querySelector('article, section, header, [role="tablist"]')) existing.removeAttribute('data-rx-hide');
+        else return;
+      }
       const box = main.querySelector('[contenteditable="true"], textarea');
       if (!box || box.closest('[role="dialog"]')) return;
       let el: Element = box;
       while (el.parentElement && el.parentElement !== main) {
         const p: Element = el.parentElement;
-        if ([...p.children].some((c) => c !== el && c.querySelector(`section, article, [role="tablist"], ${ROW}`))) break;
+        // Stop before walking into the page shell (flex-col wrapper holding header + composer + timeline).
+        if (p.parentElement === main) break;
+        if ([...p.children].some((c) => c !== el && c.querySelector(`header, section, article, [role="tablist"], ${ROW}`))) break;
         el = p;
       }
-      if (el !== main && !el.querySelector('article, [role="tablist"]')) el.setAttribute('data-rx-hide', 'composer');
+      if (el !== main && el.parentElement !== main && !el.querySelector('header, section, article, [role="tablist"]')) el.setAttribute('data-rx-hide', 'composer');
     }
 
     function readSeen(): { id: string; at: number } | null {
@@ -2255,12 +2345,46 @@ export default defineContentScript({
     );
 
     function watchTranslations() {
-      if (!s.enabled || !s.translate) return;
+      if (!s.enabled || !s.translate || route === 'status') return;
       for (const art of document.querySelectorAll<HTMLElement>('main article, [aria-modal="true"] article')) {
         const id = postId(art) ?? '';
         if (art.dataset.rxTrId === id) continue;
         art.dataset.rxTrId = id; // classic recycles post elements: key by post
         trIo.observe(art);
+      }
+    }
+
+    // ── Article GIFs (new app) ──────────────────────────────────────────────
+    // On SPA navigation into an Article, X's client-side Lexical serializer
+    // sets `video.muted = true` before serializing `outerHTML` into
+    // `dangerouslySetInnerHTML`. Per the HTML spec, `.muted` does not reflect
+    // to the `muted` content attribute, so the mounted `<video autoplay loop>`
+    // arrives unmuted and Chromium blocks autoplay — leaving every GIF frozen
+    // on its static poster. Even on SSR loads, Chromium can suspend off-screen
+    // `preload="metadata"` players without resuming them on scroll. Restore
+    // muting and play/pause each article GIF as it enters or leaves view.
+    const gifIo = new IntersectionObserver((entries) => {
+      for (const e of entries) {
+        const v = e.target as HTMLVideoElement;
+        if (e.isIntersecting) {
+          if (!v.muted) v.muted = true;
+          if (v.paused && !matchMedia('(prefers-reduced-motion: reduce)').matches) {
+            void v.play().catch(() => {});
+          }
+        } else if (!v.paused) {
+          v.pause();
+        }
+      }
+    });
+
+    function watchArticleGifs() {
+      if (!s.enabled || app === 'classic') return;
+      for (const v of document.querySelectorAll<HTMLVideoElement>('.x-article-body video[autoplay][loop]:not([controls]):not([data-rx-gif])')) {
+        v.setAttribute('data-rx-gif', '');
+        if (!v.defaultMuted) v.defaultMuted = true;
+        if (!v.muted) v.muted = true;
+        if (!v.hasAttribute('muted')) v.setAttribute('muted', '');
+        gifIo.observe(v);
       }
     }
 
@@ -3004,7 +3128,7 @@ export default defineContentScript({
       if (uiEl && (uiEl.style.display === 'none') !== bare) uiEl.style.display = bare ? 'none' : '';
       if (s.enabled && !bare) {
         timed('scan (all)', scan);
-        if (!html.hasAttribute('data-rx-ready') && document.querySelector('main article, main [data-testid="cellInnerDiv"]')) markReady();
+        if (!html.hasAttribute('data-rx-ready') && document.querySelector('main article, main [data-testid="cellInnerDiv"], main [role="tablist"], main section')) markReady();
       } else {
         detectApp();
         checkRoute();
@@ -3326,9 +3450,8 @@ export default defineContentScript({
       requestAnimationFrame(run);
     };
     schedule();
-    // Never stay hidden: the column shows after 1.5s even if no post appeared.
-    window.setTimeout(() => html.hasAttribute('data-rx-ready') || markReady(), 1500);
-
+    // Never stay hidden: the column shows quickly even while the feed is still loading.
+    window.setTimeout(() => html.hasAttribute('data-rx-ready') || markReady(), 400);
     // The like or save dot pops only for a press of yours: the row is marked
     // for the length of the pop.
     document.addEventListener(

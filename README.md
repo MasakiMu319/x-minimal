@@ -34,7 +34,7 @@ Open `chrome://extensions`, turn on Developer mode, click **Load unpacked**, and
 - Type: your system's own sans throughout (San Francisco on a Mac, Segoe UI on Windows). X–Minimal bundles and downloads no fonts. Interface labels are lowercase; names and what people wrote keep their case.
 - Posts: 32px avatars on one gutter and text on another. The action row is a gray line of words and counts (`reply 4 · repost 2 · like 118`), with your own likes and reposts in the accent. Quoted posts are blockquotes with a rule on the left.
 - Post pages: the opened post is set larger, its date line carries the view count, and replies by the author are tagged. "@grok is this true" and emoji-only replies are folded behind one line you can open.
-- Home: opens on For you (or Following) with the tab bar hidden. In Following, a line marks where you stopped reading.
+- Home: opens on For you (or Following) with the tab bar hidden, and a small For you / Following switch under `home` in the rail changes the current feed. In Following, a line marks where you stopped reading.
 - Profiles: name, bio and one lowercase line of facts. Banners are off by default.
 - Everywhere else: chat, settings, lists, search, notifications and bookmarks get the same gutter, type and hairlines, X Chat included.
 
@@ -71,7 +71,7 @@ All of these are under `tune` in the rail, or type a few letters of a setting's 
 | avatars | color · gray · off | Faces beside posts: in color, gray until you point at them, or none. |
 | verified badges | plain · blue · hide | The check beside names in the text color, in X's blue, or hidden. Gold and gray checks keep their color. |
 | grok button | show · hide | On each post and at the end of a translation line. |
-| auto-translate | on · off | Presses X's own "show translation" as posts come up. The line under the post reads `translated from japanese · show original · grok`. |
+| auto-translate | off · on | Presses X's own "show translation" as posts come up. The line under the post reads `translated from japanese · show original · grok`. |
 | mark standout posts | on · off | A small ✦ on posts that people are saving unusually fast, compared with what you have scrolled past. |
 | like what you save | off · on | `save` becomes `keep` and likes the post as well (undo takes back both). It's off by default because a like is public and a bookmark is private. |
 | link cards | card · line | Links with no picture: an outlined card, or two plain lines. |
@@ -88,7 +88,7 @@ All of these are under `tune` in the rail, or type a few letters of a setting's 
 
 | Setting | Options | What it does |
 |---|---|---|
-| home feed | for you · following · x decides | The feed home opens on. You can still switch tabs. |
+| home feed | for you · following · x decides | The feed home opens on. The rail switch changes the current visit. |
 | feed tabs | hide · show | The for you · following bar at the top of home. |
 | left-off line | on · off | In Following, a line where you stopped reading last time. |
 | lists link | off · on | Lists in the left rail, under bookmarks. |

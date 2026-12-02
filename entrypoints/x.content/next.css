@@ -154,7 +154,6 @@ html[data-rx-app='next'] :is(
     button:has(svg[data-icon^='icon-logo-grok']),
     a:has(svg[data-icon^='icon-logo-grok']),
     li:has([data-who-to-follow]),
-    li:has([data-ad-disclosure]),
     button:has(svg:is([data-icon^='icon-xmoney'], [data-icon^='icon-payments'], [data-icon^='icon-money'])),
     div.fixed.bottom-0:has(> button.shadow-popup)
   ) {
@@ -183,9 +182,16 @@ article :is(.x-middot-group, [id^='base-ui']) .font-bold.text-primary {
   font-weight: 560 !important;
   letter-spacing: -0.006em;
 }
-article .x-middot-group,
 article .x-middot-group :is(div, span) {
   align-items: baseline !important;
+}
+/* X puts the avatar inside the name row. Baseline-aligning the row itself
+   pushes the name and time down by the avatar's height; top-align the row and
+   its avatar wrapper. The name, handle and time keep their baseline alignment
+   inside the line. This also keeps a promoted post's words off its name. */
+article .x-middot-group,
+article .x-middot-group > div:first-child {
+  align-items: flex-start !important;
 }
 article .x-middot-group :is(.text-secondary, a[href*='/status/']) {
   line-height: 20px !important;
@@ -535,12 +541,15 @@ article [data-navigation-stop]:has(> article):hover {
 article article > div.p-3 {
   padding: 0 !important;
 }
-article article .x-link:has(img) {
+/* Only the quoted author's avatar, not its media links: a media anchor also
+   contains an img, and shrinking it left the picture at 16px inside a frame
+   that still reserved the image's full height. */
+article article .x-link:has(.x-avatar) {
   width: 16px !important;
   height: 16px !important;
 }
-article article .x-link:has(img) img,
-article article .x-link:has(img) > * {
+article article .x-link:has(.x-avatar) img,
+article article .x-link:has(.x-avatar) > * {
   width: 16px !important;
   height: 16px !important;
 }
@@ -561,7 +570,8 @@ article[data-rx-op] article .x-middot-group > :first-child::after {
  * name a taller line than the rest and centers the group, so the name sat
  * lower than the handle beside it. */
 article article .x-middot-group,
-article article .x-middot-group > div {
+article article .x-middot-group > div,
+article article .x-middot-group > div:first-child {
   align-items: baseline !important;
 }
 article article .x-middot-group :is(a, span, div) {
@@ -595,7 +605,7 @@ article article .flex-col.gap-1 > .flex.items-center.gap-1:first-child :is(a, sp
 article article .flex-col.gap-1 > .flex.items-center.gap-1:first-child {
   align-items: baseline !important;
 }
-article article .flex-col.gap-1 > .flex.items-center.gap-1:first-child > .x-link:has(img) {
+article article .flex-col.gap-1 > .flex.items-center.gap-1:first-child > .x-link:has(.x-avatar) {
   align-self: center;
 }
 /* An opened post's date line (time · date · views): every piece at one size. */

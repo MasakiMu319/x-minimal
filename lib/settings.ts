@@ -57,7 +57,7 @@ export type Settings = {
 };
 
 export const DEFAULTS: Settings = {
-  v: 10,
+  v: 11,
   enabled: true,
   ground: 'ink',
   face: 'sans',
@@ -80,7 +80,7 @@ export const DEFAULTS: Settings = {
   keep: false,
   views: 'post',
   signal: true,
-  translate: true,
+  translate: false,
   asideGrok: true,
   asideEmoji: true,
   marker: true,
@@ -128,7 +128,9 @@ export function sanitize(raw: unknown): Settings {
   }
   // v10: the serif reading face is gone (sans · mono · x).
   if (!['sans', 'mono', 'x'].includes(s.face)) s.face = 'sans';
-  s.v = 10;
+  // v11: auto-translate is off by default (it was clicking "Show translation" automatically).
+  if (stored && s.v < 11) s.translate = false;
+  s.v = 11;
   return s;
 }
 

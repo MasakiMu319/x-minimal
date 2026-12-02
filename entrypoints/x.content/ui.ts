@@ -15,11 +15,13 @@ const VERSION = (() => {
 // which inherit through the shadow boundary.
 
 type Counts = { notifications: string; chat: string; me: string };
+export type HomeFeed = 'for you' | 'following';
 export type Person = { handle: string; name: string; avatar: string; verified: boolean; note: string };
 type Deps = {
   settings: () => Settings;
   save: (s: Partial<Settings>) => void;
   go: (path: string) => void;
+  switchHomeTab: (which: HomeFeed) => void;
   write: () => void;
   search: (q: string) => void;
   people: (q: string) => Promise<Person[]>;
@@ -34,6 +36,7 @@ type Deps = {
 export type Ui = {
   update: (s: Settings) => void;
   route: (path: string, route: string) => void;
+  homeTab: (which: HomeFeed | null) => void;
   aside: (n: { grok: number; emoji: number }, shown: boolean) => void;
   modal: (open: boolean) => void;
   railRight: () => number;
@@ -86,7 +89,7 @@ const TUNE: Tune[] = [
   { section: 'replies', key: 'asideGrok', label: 'fold @grok replies', options: ONOFF, note: '“@grok is this true” replies go behind one “show” line' },
   { section: 'replies', key: 'asideEmoji', label: 'fold emoji-only replies', options: ONOFF, note: 'replies that are only emoji go behind the same line' },
 
-  { section: 'home', key: 'home', label: 'home feed', options: CHOICES.home, show: { free: 'x decides' }, note: 'the feed home opens on; you can still switch tabs' },
+  { section: 'home', key: 'home', label: 'home feed', options: CHOICES.home, show: { free: 'x decides' }, note: 'the feed home opens on; the rail switch changes the current visit' },
   { section: 'home', key: 'homeTabs', label: 'feed tabs', options: CHOICES.homeTabs, note: 'the for you · following bar at the top of home' },
   { section: 'home', key: 'marker', label: 'left-off line', options: ONOFF, note: 'in following, a line where you stopped reading last time' },
   { section: 'home', key: 'railLists', label: 'lists link', options: ONOFF, note: 'lists in the left rail, under bookmarks' },
@@ -176,6 +179,8 @@ export function mountUi(d: Deps): Ui {
   for (const t of ['keydown', 'keyup', 'keypress'] as const) root.addEventListener(t, (e) => e.stopPropagation());
 
   let path = location.pathname;
+  let routeName = '';
+  let activeHome: HomeFeed | null = null;
 
   function nav(): { label: string; path: string; count?: string; also?: RegExp }[] {
     const c = d.counts();
@@ -201,6 +206,12 @@ export function mountUi(d: Deps): Ui {
     ];
   }
 
+  function feedSwitch() {
+    const option = (id: HomeFeed, label: string) =>
+      `<button type="button" data-feed="${id}" class="${activeHome === id ? 'on' : ''}" aria-pressed="${activeHome === id}">${label}</button>`;
+    return `<div class="feeds" role="group" aria-label="home timeline">${option('for you', 'for you')}${option('following', 'following')}</div>`;
+  }
+
   function drawRail() {
     const all = nav();
     // Only the closest item is current: /you/lists is lists, not also profile.
@@ -211,13 +222,19 @@ export function mountUi(d: Deps): Ui {
       .sort((a, b) => b.rank - a.rank)[0]?.path;
     items.innerHTML = all
       .map((n) => {
-        const on = n.path === current;
-        return `<a href="${esc(n.path)}" data-go="${esc(n.path)}" class="${on ? 'on' : ''}">${n.label}${n.count ? `<span class="n">${esc(n.count)}</span>` : ''}</a>`;   // counts are read off X's page
+        const on = n.path === current || (n.path === '/home' && routeName === 'home');
+        const link = `<a href="${esc(n.path)}" data-go="${esc(n.path)}" class="${on ? 'on' : ''}">${n.label}${n.count ? `<span class="n">${esc(n.count)}</span>` : ''}</a>`;   // counts are read off X's page
+        return n.path === '/home' && routeName === 'home' ? link + feedSwitch() : link;
       })
       .join('');
   }
 
   rail.addEventListener('click', (e) => {
+    const feed = (e.target as Element).closest<HTMLButtonElement>('button[data-feed]');
+    if (feed) {
+      d.switchHomeTab(feed.dataset.feed as HomeFeed);
+      return;
+    }
     const a = (e.target as Element).closest('a');
     if (!a || e.metaKey || e.ctrlKey || e.shiftKey) return;
     e.preventDefault();
@@ -529,12 +546,23 @@ export function mountUi(d: Deps): Ui {
     },
     route(p, route) {
       path = p;
+      routeName = route;
+      if (route !== 'home' && route !== 'media') activeHome = null;
       host.dataset.route = route;
       const segs = p.split('/').filter(Boolean);
       crumb.textContent =
         route === 'status' ? `/ ${segs[0]} / post` : route === 'profile' ? `/ ${segs.join(' / ')}` : `/ ${segs[0] === 'i' ? segs[1] ?? '' : segs[0] ?? 'home'}`;
       asideEl.hidden = true;
       drawRail();
+    },
+    homeTab(which) {
+      if (which === activeHome) return;
+      activeHome = which;
+      for (const b of items.querySelectorAll<HTMLButtonElement>('button[data-feed]')) {
+        const on = b.dataset.feed === which;
+        b.classList.toggle('on', on);
+        b.setAttribute('aria-pressed', String(on));
+      }
     },
     modal(open) {
       host.toggleAttribute('data-modal', open);
@@ -593,6 +621,11 @@ kbd { font: inherit; color: var(--rx-ink-3); }
 .rail a.on .n { margin-inline-start: auto; }
 .rail a.on::before { content: ''; flex: none; align-self: baseline; margin-inline: -14px 10px; transform: translateY(calc(2px - 0.31em)); width: 4px; height: 4px; border-radius: 50%; background: var(--rx-ink); }
 .rail .n { color: var(--rx-ink); font-variant-numeric: tabular-nums; }
+.rail .feeds { display: flex; align-items: baseline; gap: 12px; margin: -1px 0 7px 14px; font-size: 11.5px; line-height: 19px; color: var(--rx-ink-3); }
+.rail .feeds button { all: unset; cursor: pointer; transition: color var(--rx-fast) var(--rx-ease); }
+.rail .feeds button:hover { color: var(--rx-ink-2); }
+.rail .feeds button:focus-visible { outline: 1px solid var(--rx-ink-3); outline-offset: 3px; border-radius: 2px; }
+.rail .feeds button.on { color: var(--rx-ink); font-weight: 500; }
 .rail .mark { justify-content: flex-start; gap: 10px; align-items: center; margin-bottom: 30px; color: var(--rx-ink); height: 29px; }
 .rail .mark .x { width: 19px; height: 19px; fill: currentColor; flex: none; }
 .rail .mark .crumb { display: none; color: var(--rx-ink-3); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 150px; }
